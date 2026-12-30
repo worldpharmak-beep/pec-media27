@@ -1,6 +1,6 @@
-CREATE TABLE IF NOT EXISTS publisher_sessions (token TEXT PRIMARY KEY, generation TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS publisher_sessions (token TEXT PRIMARY KEY, generation TEXT NOT NULL, csrf TEXT NOT NULL, expires BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS publisher_session_expiry ON publisher_sessions(expires);
-CREATE TABLE IF NOT EXISTS login_throttle (bucket TEXT PRIMARY KEY, started INTEGER NOT NULL, attempts INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS login_throttle (bucket TEXT PRIMARY KEY, started BIGINT NOT NULL, attempts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS media_files (id TEXT PRIMARY KEY, size INTEGER NOT NULL, created_at TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS pec_translations (

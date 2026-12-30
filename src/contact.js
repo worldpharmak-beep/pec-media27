@@ -17,7 +17,7 @@ export async function submitMessage(request,env) {
   const [,counter]=await env.DB.batch([
     env.DB.prepare('DELETE FROM login_throttle WHERE bucket=? AND started<?').bind(bucket,now-900000),
     env.DB.prepare(`INSERT INTO login_throttle(bucket,started,attempts) VALUES(?,?,1)
-      ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts`).bind(bucket,now)
+      ON CONFLICT(bucket) DO UPDATE SET attempts=login_throttle.attempts+1 RETURNING attempts`).bind(bucket,now)
   ]);
   if(counter.results[0].attempts>4) return reply(429,'Please try again in 15 minutes.');
   await env.DB.prepare('INSERT INTO contact_messages VALUES(?,?,?,?)').bind(crypto.randomUUID(),new Date().toISOString(),address,message).run();

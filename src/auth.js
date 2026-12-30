@@ -33,7 +33,7 @@ async function reserveAttempt(request,db,now) {
   const address=request.headers.get('CF-Connecting-IP') || 'local';
   const scope=await digest(address);
   const counter=key=>db.prepare(`INSERT INTO login_throttle(bucket,started,attempts) VALUES(?,?,1)
-    ON CONFLICT(bucket) DO UPDATE SET attempts = attempts + 1 RETURNING attempts`).bind(key,now);
+    ON CONFLICT(bucket) DO UPDATE SET attempts = login_throttle.attempts + 1 RETURNING attempts`).bind(key,now);
   const counts=await db.batch([
     db.prepare('DELETE FROM login_throttle WHERE started<=?').bind(now-rateWindow),
     db.prepare('DELETE FROM publisher_sessions WHERE expires<=?').bind(now),

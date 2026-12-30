@@ -28,7 +28,7 @@ function emptyArticle() {
 }
 
 async function setup(env) {
-  await env.DB.prepare("INSERT OR IGNORE INTO pec_home(id,lead,picks) VALUES(1,NULL,'[]')").run();
+  await env.DB.prepare("INSERT INTO pec_home(id,lead,picks) VALUES(1,NULL,'[]') ON CONFLICT(id) DO NOTHING").run();
 }
 
 export function initialize(env) {
@@ -51,7 +51,7 @@ function valid(condition, field, message) {
 }
 
 async function authorList(env) {
-  return rows(env, 'SELECT id,name,bio FROM pec_authors ORDER BY name COLLATE NOCASE, id');
+  return rows(env, 'SELECT id,name,bio FROM pec_authors ORDER BY lower(name), id');
 }
 
 function hydrate(row, authors, privateView = false) {
@@ -119,45 +119,48 @@ export async function getHome(env) {
 }
 
 export async function getRelated(env, article) {
-  const list = await rows(env, `SELECT ${publicColumns},
-    (SELECT count(*) FROM json_each(json_extract(live,'$.tags')) t
-     WHERE lower(t.value) IN (SELECT value FROM json_each(?))) AS shared,
-    (json_extract(live,'$.section')=?) AS same_section
-    FROM pec_articles WHERE ${publicWhere} AND id!=? AND (shared>0 OR same_section)
-    ORDER BY shared DESC,same_section DESC,published_at DESC,id ASC LIMIT 3`,
-    JSON.stringify(article.tags.map(tag => tag.toLowerCase())), article.section, article.id);
-  const authors = await authorList(env);
-  return list.map(row => hydrate(row, authors));
+  const tags = new Set(article.tags.map(tag => tag.toLowerCase()));
+  return (await getPublished(env))
+    .filter(item => item.id !== article.id)
+    .map(item => ({
+      item,
+      shared: item.tags.filter(tag => tags.has(tag.toLowerCase())).length,
+      sameSection: item.section === article.section
+    }))
+    .filter(result => result.shared || result.sameSection)
+    .sort((a, b) => b.shared - a.shared || Number(b.sameSection) - Number(a.sameSection) ||
+      b.item.publishedAt.localeCompare(a.item.publishedAt) || a.item.id.localeCompare(b.item.id))
+    .slice(0, 3)
+    .map(result => result.item);
 }
 
 export async function searchArticles(env, params = new URLSearchParams()) {
-  const where = [publicWhere], values = [];
-  for (const word of normalized((params.get('q') || '').trim().slice(0, 400)).split(/\s+/u).filter(Boolean).slice(0, 36)) {
-    where.push('instr(public_text, ?) > 0'); values.push(word);
-  }
-  for (const field of ['section', 'format']) {
-    if (!params.get(field)) continue;
-    where.push(`json_extract(live,'$.${field}')=?`); values.push(params.get(field).toLowerCase());
-  }
-  if (params.get('year')) { where.push('substr(published_at,1,4)=?'); values.push(params.get('year')); }
-  const filtered = where.join(' AND ');
-  const [count, available, authors] = await Promise.all([
-    q(env, `SELECT count(*) AS total FROM pec_articles WHERE ${filtered}`, ...values).first(),
-    rows(env, `SELECT DISTINCT substr(published_at,1,4) AS year FROM pec_articles WHERE ${publicWhere} ORDER BY year DESC`),
-    authorList(env)
-  ]);
-  const pages = Math.max(1, Math.ceil(count.total / 12));
+  const words = normalized((params.get('q') || '').trim().slice(0, 400)).split(/\s+/u).filter(Boolean).slice(0, 36);
+  const section = params.get('section')?.toLowerCase();
+  const format = params.get('format')?.toLowerCase();
+  const year = params.get('year');
+  const all = await getPublished(env);
+  const available = [...new Set(all.map(article => article.publishedAt?.slice(0, 4)).filter(Boolean))]
+    .map(Number).sort((a, b) => b - a);
+  const filtered = all.filter(article => {
+    if (section && article.section !== section) return false;
+    if (format && article.format !== format) return false;
+    if (year && article.publishedAt?.slice(0, 4) !== year) return false;
+    const text = indexText(article);
+    return words.every(word => text.includes(word));
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / 12));
   const requested = Number(params.get('page'));
   const page = Math.max(1, Math.min(pages, Number.isSafeInteger(requested) ? requested : 1));
-  const list = await rows(env, `SELECT ${publicColumns} FROM pec_articles WHERE ${filtered}${timeline} LIMIT 12 OFFSET ?`, ...values, (page-1)*12);
-  return {articles: list.map(row => hydrate(row, authors)), total: count.total, page, pages, years: available.map(item => Number(item.year))};
+  return {articles: filtered.slice((page-1)*12,page*12), total: filtered.length, page, pages, years: available};
 }
 
 export async function isPublicMedia(env, url) {
-  const match = await q(env, `SELECT id FROM pec_articles WHERE ${publicWhere} AND
-    (json_extract(live,'$.cover.url')=? OR EXISTS (SELECT 1 FROM json_each(live,'$.body') block
-     WHERE json_extract(block.value,'$.type')='image' AND json_extract(block.value,'$.url')=?)) LIMIT 1`, url, url).first();
-  return !!match;
+  const articles = await rows(env, `SELECT live FROM pec_articles WHERE ${publicWhere}`);
+  return articles.some(({live}) => {
+    const article = JSON.parse(live);
+    return article.cover?.url === url || article.body.some(block => block.type === 'image' && block.url === url);
+  });
 }
 
 const textLimits = {title: 1000, intro: 6000, slug: 240, seoDescription: 2000, section: 50, format: 50};
@@ -271,9 +274,12 @@ async function commit(env, row, change, options = {}) {
   if (options.event) batch.push(q(env, `INSERT INTO audit_log(id,at,event,article_id)
     SELECT ?,?,?,id FROM pec_articles WHERE id=? AND change_id=?`, uuid(), stamp, options.event, row.id, token));
   if (options.event === 'unpublish') {
-    batch.push(q(env, `UPDATE pec_home SET lead=CASE WHEN lead=? THEN NULL ELSE lead END,
-      picks=(SELECT json_group_array(value) FROM json_each(picks) WHERE value!=?)
-      WHERE id=1 AND EXISTS (SELECT 1 FROM pec_articles WHERE id=? AND change_id=?)`, row.id,row.id,row.id,token));
+    const quotedId = JSON.stringify(row.id);
+    batch.push(q(env, `UPDATE pec_home SET
+      lead=CASE WHEN lead=? THEN NULL ELSE lead END,
+      picks=CASE WHEN picks=? THEN '[]' ELSE replace(replace(picks,?,''),?,'') END
+      WHERE id=1 AND EXISTS (SELECT 1 FROM pec_articles WHERE id=? AND change_id=?)`,
+      row.id,JSON.stringify([row.id]),quotedId+',',','+quotedId,row.id,token));
   }
   let results;
   try { results = await env.DB.batch(batch); }
@@ -402,9 +408,10 @@ async function adminHome(request, env) {
   const lead = data.leadId === null ? null : safeText(data.leadId,120,'leadId');
   valid(!lead || !ids.includes(lead), 'pickIds','The lead cannot also appear in Editor’s Picks.');
   const selected = lead ? [lead, ...ids] : ids;
+  const placeholders = selected.length ? selected.map(() => '?').join(',') : 'NULL';
   const result = await q(env, `UPDATE pec_home SET lead=?,picks=? WHERE id=1 AND
-    (SELECT count(*) FROM pec_articles WHERE ${publicWhere} AND id IN (SELECT value FROM json_each(?)))=?`,
-    lead,JSON.stringify(ids),JSON.stringify(selected),selected.length).run();
+    (SELECT count(*) FROM pec_articles WHERE ${publicWhere} AND id IN (${placeholders}))=?`,
+    lead,JSON.stringify(ids),...selected,selected.length).run();
   if (!result.meta.changes) fail(422,'Choose currently published articles.', {pickIds:'A selected article is no longer published.'});
   return json({leadId:lead,pickIds:ids});
 }
@@ -420,14 +427,14 @@ async function adminArticles(request, env, url) {
     ]);
     return json({article:await getDraft(env,id)},201);
   }
-  const where = [], values = [];
-  for (const key of ['section', 'status', 'q']) {
-    const value = url.searchParams.get(key)?.trim();
-    if (!value) continue;
-    const tests = {section:"json_extract(draft,'$.section')=?",status:'status=?',q:"instr(lower(json_extract(draft,'$.title')),?)>0"};
-    where.push(tests[key]); values.push(value.toLowerCase());
-  }
-  const list = await rows(env, 'SELECT * FROM pec_articles'+(where.length ? ' WHERE '+where.join(' AND ') : '')+' ORDER BY edited_at DESC,id ASC', ...values);
+  const section = url.searchParams.get('section')?.trim().toLowerCase();
+  const status = url.searchParams.get('status')?.trim().toLowerCase();
+  const query = url.searchParams.get('q')?.trim().toLowerCase();
+  const list = (await rows(env, 'SELECT * FROM pec_articles ORDER BY edited_at DESC,id ASC')).filter(row => {
+    const document = JSON.parse(row.draft);
+    return (!section || document.section === section) && (!status || row.status === status) &&
+      (!query || document.title.toLowerCase().includes(query));
+  });
   const authors = await authorList(env);
   return json({articles:list.map(row => hydrate(row,authors,true))});
 }
@@ -438,8 +445,9 @@ async function adminArticle(request, env, id, action) {
   const row = await q(env, 'SELECT * FROM pec_articles WHERE id=?',id).first();
   if (!row) fail(404, 'Article not found.');
   if (action === 'versions') {
-    const versions = await rows(env, `SELECT id,json_extract(document,'$.title') title,created_at AS createdAt
-      FROM pec_versions WHERE article_id=? ORDER BY created_at DESC,rowid DESC`,id);
+    const stored = await rows(env, `SELECT id,document,created_at AS createdAt
+      FROM pec_versions WHERE article_id=? ORDER BY created_at DESC,id DESC`,id);
+    const versions = stored.map(({document,...version}) => ({...version,title:JSON.parse(document).title}));
     return json({versions});
   }
   if (method === 'GET') return json({article:hydrate(row,await authorList(env),true)});

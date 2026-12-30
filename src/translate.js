@@ -95,8 +95,9 @@ async function translatedStrings(env,article,lang,texts) {
       const key=article.id+'|'+lang+'|'+fingerprint;
       if(!ongoing.has(key)) ongoing.set(key,machineTranslate(missing,lang,env.GOOGLE_TRANSLATE_API_KEY).finally(()=>ongoing.delete(key)));
       values=await ongoing.get(key);
-      await env.DB.prepare(`INSERT OR REPLACE INTO pec_translations(article_id,language,fingerprint,strings)
-        SELECT id,?,?,? FROM pec_articles WHERE id=? AND status='published' AND updated_at=?`)
+      await env.DB.prepare(`INSERT INTO pec_translations(article_id,language,fingerprint,strings)
+        SELECT id,?,?,? FROM pec_articles WHERE id=? AND status='published' AND updated_at=?
+        ON CONFLICT(article_id,language) DO UPDATE SET fingerprint=excluded.fingerprint,strings=excluded.strings`)
         .bind(lang,fingerprint,JSON.stringify(values),article.id,article.updatedAt).run();
     }
     missing.forEach((text,i)=>map.set(text,values[i]));
