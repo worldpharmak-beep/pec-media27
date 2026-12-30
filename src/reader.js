@@ -87,18 +87,24 @@ function footer(current) {
   return `<footer class="foot"><div class="pec-shell"><div class="foot-mast">${mark()}<span>Politics, Economics, Capital</span></div><nav aria-label="Publication information">${infoLinks(current)}</nav><div class="foot-last"><span>© ${new Date().getUTCFullYear()} PEC</span><a href="/admin">Publisher sign in</a></div></div></footer>`;
 }
 
-function page(request, env, { title, description = introduction, content, current = '', path, metadata = '', shareImage, preview = false, status = 200 }) {
+function page(request, env, { title, description = introduction, content, current = '', path, metadata = '', shareImage, shareImageAlt = 'PEC — Politics, Economics, Capital', verification = false, preview = false, status = 200 }) {
   const url = new URL(request.url);
   const origin = publicOrigin(request, env);
-  const canonical = origin + (path || (url.pathname + url.search));
+  const canonicalPath = path || url.pathname.replace(/\/+$/,'') || '/';
+  const canonicalUrl = new URL(canonicalPath, origin);
+  canonicalUrl.search = '';
+  canonicalUrl.hash = '';
+  const canonical = canonicalUrl.href;
   const image = new URL(imageUrl(shareImage) || '/assets/pec.webp', origin).href;
   const fullTitle = title ? title + ' | PEC' : 'PEC | Politics, Economics, Capital';
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#fff7e7"><title>${esc(fullTitle)}</title><meta name="description" content="${esc(description)}">
-    ${preview || status === 404 ? '<meta name="robots" content="noindex,nofollow">' : `<link rel="canonical" href="${esc(canonical)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:site_name" content="PEC"><meta property="og:title" content="${esc(fullTitle)}"><meta property="og:description" content="${esc(description)}"><meta property="og:image" content="${esc(image)}"><meta property="og:type" content="${metadata ? 'article' : 'website'}">${metadata}`}
+    ${verification ? '<meta name="google-site-verification" content="Jo0hUiZrEr5fX331dF3mTAKoAP7YH59OHNBStYH6WSA">' : ''}
+    ${preview || status === 404 ? '<meta name="robots" content="noindex,nofollow,noarchive">' : `<link rel="canonical" href="${esc(canonical)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:site_name" content="PEC"><meta property="og:title" content="${esc(fullTitle)}"><meta property="og:description" content="${esc(description)}"><meta property="og:image" content="${esc(image)}"><meta property="og:image:alt" content="${esc(shareImageAlt)}"><meta property="og:type" content="${metadata ? 'article' : 'website'}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(fullTitle)}"><meta name="twitter:description" content="${esc(description)}"><meta name="twitter:image" content="${esc(image)}"><meta name="twitter:image:alt" content="${esc(shareImageAlt)}">${metadata}`}
     <link rel="icon" type="image/png" href="/assets/icon.png"><link rel="preload" href="/fonts/SourceSerif4.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/pec.css"><link rel="stylesheet" href="/reader.css"><script defer src="/reader-client.js"></script></head>
     <body class="pec">${masthead(current)}<main id="main" tabindex="-1" class="pec-shell">${content}</main>${footer(current)}</body></html>`;
-  return new Response(request.method === 'HEAD' ? null : html, {status, headers: {'content-type':'text/html; charset=utf-8','cache-control': preview ? 'private, no-store' : 'no-store','x-content-type-options':'nosniff', ...(preview ? {'x-robots-tag':'noindex, nofollow'} : {})}});
+  const noindex = preview || status === 404;
+  return new Response(request.method === 'HEAD' ? null : html, {status, headers: {'content-type':'text/html; charset=utf-8','cache-control': preview ? 'private, no-store' : 'no-store','x-content-type-options':'nosniff', ...(noindex ? {'x-robots-tag':'noindex, nofollow'} : {})}});
 }
 function kicker(a) {
   return `<p class="pec-kicker story-kicker"><a href="${sectionLink(a.section)}">${esc(titleCase(a.section))}</a><span aria-hidden="true">/</span>${esc(titleCase(a.format))}</p>`;
@@ -129,7 +135,7 @@ function leadText(a) {
 }
 function home(request, env, homeData) {
   const { lead, latest, picks, sections: groups, opinion } = homeData;
-  if (!lead) return page(request, env, {content:`<section class="first-edition"><div><h1 class="pec-title">Politics, Economics, Capital</h1><p class="standfirst">${introduction}</p><a class="contact-editors" href="/contact"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4.5" width="20" height="15" rx="1"/><path d="m3 6 9 7 9-7"/></svg>Contact the editors</a></div><img alt="PEC" src="/assets/pec.webp" width="1280" height="720"></section>`});
+  if (!lead) return page(request, env, {verification:true,content:`<section class="first-edition"><div><h1 class="pec-title">Politics, Economics, Capital</h1><p class="standfirst">${introduction}</p><a class="contact-editors" href="/contact"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4.5" width="20" height="15" rx="1"/><path d="m3 6 9 7 9-7"/></svg>Contact the editors</a></div><img alt="PEC" src="/assets/pec.webp" width="1280" height="720"></section>`});
   const leadUrl = linkTo(lead);
   const figure = photo(lead.cover, { priority:true });
   const list = latest?.length ? `<aside class="pec-latest"><h2 class="latest-header"><a href="/latest">Latest <span aria-hidden="true">↗</span></a></h2><ol class="latest-list">${latest.map(a => `<li><div class="latest-meta">${stamp(a.publishedAt,true)} <span aria-hidden="true">/</span> ${esc(titleCase(a.section))}${a.format === 'opinion' ? ' / Opinion' : ''}</div><h3><a class="headline-link" href="${linkTo(a)}">${articleTitle(a)}</a></h3></li>`).join('')}</ol></aside>` : '';
@@ -137,7 +143,7 @@ function home(request, env, homeData) {
     ${kicker(lead)}<h1 class="pec-title"><a href="${leadUrl}" class="headline-link">${articleTitle(lead)}</a></h1><p class="standfirst">${esc(lead.intro)}</p>
     ${figure ? `<a class="lead-photo" href="${leadUrl}" aria-label="${articleTitle(lead)}">${figure}</a>` : leadText(lead)}
   </article>${list}</div>
-  ${collection('Editor’s Picks',picks)}${groups.map(group => collection(titleCase(group.section),group.articles,sectionLink(group.section))).join('')}${collection('Opinion',opinion,'/search?format=opinion')}`});
+  ${collection('Editor’s Picks',picks)}${groups.map(group => collection(titleCase(group.section),group.articles,sectionLink(group.section))).join('')}${collection('Opinion',opinion,'/search?format=opinion')}`,verification:true});
 }
 function safeLink(text, href) {
   const url = webUrl(href);
@@ -178,12 +184,26 @@ function article(request, env, a, related, preview = false, errorLanguage = '') 
   const published = a.publishedAt;
   const changed = validDate(a.updatedAt) && validDate(published) && new Date(a.updatedAt) > new Date(published);
   const origin = publicOrigin(request, env);
-  const abs = origin + localizedPath;
+  const canonicalPath = linkTo(a);
+  const abs = origin + canonicalPath;
   const image = imageUrl(a.cover?.url);
-  const data = {'@context':'https://schema.org','@type':'NewsArticle',inLanguage:lang,headline:a.title,description:a.intro,mainEntityOfPage:abs,articleSection:titleCase(a.section),datePublished:published || undefined,dateModified:changed ? a.updatedAt : published || undefined,author:authors.map(person => ({'@type':'Person',name:person.name})),publisher:{'@type':'Organization',name:'PEC',logo:{'@type':'ImageObject',url:origin+'/assets/pec.webp'}},image:image ? [new URL(image,origin).href] : undefined};
+  const data = {
+    '@context':'https://schema.org',
+    '@type':'NewsArticle',
+    ...(lang ? {inLanguage:lang} : {}),
+    ...(a.title ? {headline:a.title} : {}),
+    ...(a.seoDescription || a.intro ? {description:a.seoDescription || a.intro} : {}),
+    mainEntityOfPage:abs,
+    ...(a.section ? {articleSection:titleCase(a.section)} : {}),
+    ...(validDate(published) ? {datePublished:new Date(published).toISOString()} : {}),
+    ...(changed ? {dateModified:new Date(a.updatedAt).toISOString()} : validDate(published) ? {dateModified:new Date(published).toISOString()} : {}),
+    ...(authors.length ? {author:authors.map(person => ({'@type':'Person',name:person.name}))} : {}),
+    publisher:{'@type':'Organization',name:'PEC',logo:{'@type':'ImageObject',url:origin+'/assets/pec.webp'}},
+    ...(image ? {image:[new URL(image,origin).href]} : {}),
+  };
   const metadata = `<script type="application/ld+json">${JSON.stringify(data).replace(/</g,'\\u003c')}</script>${published ? `<meta property="article:published_time" content="${esc(published)}">` : ''}${changed ? `<meta property="article:modified_time" content="${esc(a.updatedAt)}">` : ''}`;
   const endSection = (label,content) => content ? `<section class="article-end"><h2>${label}</h2>${content}</section>` : '';
-  return page(request, env, {title: a.title || 'Article preview', description:a.seoDescription || a.intro, path:localizedPath, current:a.section, metadata, shareImage:image, preview,
+  return page(request, env, {title: a.title || 'Article preview', description:a.seoDescription || a.intro, path:canonicalPath, current:a.section, metadata, shareImage:image, shareImageAlt:image ? a.cover?.alt || a.title || undefined : undefined, preview,
     content:`<article class="article-flow" lang="${lang}" dir="${lang==='ar'?'rtl':'ltr'}"><header class="article-head"><div class="article-tools" dir="ltr">${kicker(a)}${preview?'':languagePicker(a,lang)}</div>
     ${lang==='en'?'':`<p class="translation-note">${localized[4]} · <a lang="en" href="${linkTo(a)}" data-original>English original</a></p>`}
     ${errorLanguage?`<p class="translation-note" role="alert">Translation unavailable. <a href="${linkTo(a)}?lang=${errorLanguage}">Try again in ${languages[errorLanguage]}</a> <button type="button" hidden data-translation-fallback="${errorLanguage}">Translate on this device</button></p>`:''}<h1 class="pec-title">${articleTitle(a)}</h1><p class="standfirst">${esc(a.intro)}</p><div class="byline" dir="ltr" lang="en">
@@ -225,7 +245,7 @@ async function listing(request, env, section = '') {
   const count = result.total;
   const empty = search ? `<div class="empty-state"><h2>No articles found</h2><p>Try a different search term or clear the filters.</p><a href="${esc(clear)}">Clear filters</a></div>` : `<div class="empty-state"><p>There are no published articles in this section yet.</p><a href="/latest">Browse Latest</a></div>`;
   const resultTitle = search ? `${count} ${count === 1 ? 'result' : 'results'}${q ? ' for “'+q+'”' : ''}` : 'Articles';
-  return page(request,env,{title,description:search ? 'Search published PEC articles by keyword, section, format and year.' : sectionNotes[section] || 'The latest articles from PEC.',current:section,
+  return page(request,env,{title,description:search ? 'Search published PEC articles by keyword, section, format and year.' : sectionNotes[section] || 'The latest articles from PEC.',path:search?'/search':section==='latest'?'/latest':sectionLink(section),current:section,
     content:`<header class="page-head"><h1 class="pec-title">${title}</h1>${sectionNotes[section] ? `<p class="standfirst">${sectionNotes[section]}</p>` : ''}</header>${search ? form : ''}
       <section class="listing"><h2 class="${search ? 'results-label' : 'sr-only'}">${esc(resultTitle)}</h2>${result.articles.length ? `<div class="list-cards">${result.articles.map(card).join('')}</div>` : empty}</section>${paging(url,result.page,result.pages)}`});
 }
@@ -298,6 +318,6 @@ export async function handleReader(request,env) {
     const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map(p=>`<url><loc>${esc(origin+p.loc)}</loc>${validDate(p.lastmod) ? `<lastmod>${esc(new Date(p.lastmod).toISOString())}</lastmod>` : ''}</url>`).join('')}</urlset>`;
     return new Response(request.method==='HEAD' ? null : xml,{headers:{'content-type':'application/xml; charset=utf-8','cache-control':'no-store'}});
   }
-  if (path === '/robots.txt') return new Response(request.method==='HEAD' ? null : `User-agent: *\nDisallow: /admin\nDisallow: /api/\nSitemap: ${publicOrigin(request,env)}/sitemap.xml\n`,{headers:{'content-type':'text/plain; charset=utf-8'}});
+  if (path === '/robots.txt') return new Response(request.method==='HEAD' ? null : `User-agent: *\nAllow: /\nSitemap: ${publicOrigin(request,env)}/sitemap.xml\n`,{headers:{'content-type':'text/plain; charset=utf-8'}});
   return null;
 }

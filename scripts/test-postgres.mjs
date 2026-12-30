@@ -9,12 +9,13 @@ import { createPostgresDatabase, ensurePostgresSchema } from '../src/postgres.js
 
 const pg = new PGlite();
 const DB = createPostgresDatabase(pg);
+const origin = 'https://pec.example.test';
 const env = {
   DB,
+  PUBLIC_ORIGIN:origin,
   ADMIN_EMAIL:'publisher@example.test',
   ADMIN_PASSWORD_HASH:hashSync('Correct-Horse-Battery-42',10)
 };
-const origin = 'https://pec.example.test';
 const schema = await readFile(new URL('../src/schema.sql',import.meta.url),'utf8');
 const authSchema = await readFile(new URL('../src/auth.sql',import.meta.url),'utf8');
 const sqlite = new DatabaseSync(':memory:');
@@ -85,6 +86,56 @@ try {
   assert.equal(published.status,200);
   const {article:live} = await published.json();
   assert.equal(live.status,'published');
+  const homepageResponse = await call('/');
+  const homepageHtml = await homepageResponse.text();
+  assert.match(homepageHtml,/name="google-site-verification" content="Jo0hUiZrEr5fX331dF3mTAKoAP7YH59OHNBStYH6WSA"/);
+  assert.match(homepageHtml,/<link rel="canonical" href="https:\/\/pec\.example\.test\/">/);
+  assert.match(homepageHtml,/property="og:title"/);
+  assert.match(homepageHtml,/name="twitter:card"/);
+
+  const articlePath = '/articles/postgresql-publishing-check';
+  const articleResponse = await call(articlePath);
+  const articleHtml = await articleResponse.text();
+  assert.equal(articleResponse.status,200);
+  assert.doesNotMatch(articleHtml,/google-site-verification/);
+  assert.match(articleHtml,/<link rel="canonical" href="https:\/\/pec\.example\.test\/articles\/postgresql-publishing-check">/);
+  assert.match(articleHtml,/property="og:description" content="Checking the complete release path\."/);
+  const jsonLd = articleHtml.match(/<script type="application\/ld\+json">([^<]+)<\/script>/);
+  assert.ok(jsonLd,'published articles should have structured data');
+  const structuredArticle = JSON.parse(jsonLd[1]);
+  assert.equal(structuredArticle['@type'],'NewsArticle');
+  assert.equal(structuredArticle.mainEntityOfPage,origin+articlePath);
+  assert.equal(structuredArticle.headline,'PostgreSQL publishing check');
+  assert.deepEqual(structuredArticle.author,[{'@type':'Person',name:'PEC Test Author'}]);
+
+  const searchPage = await (await call('/search?q=postgresql')).text();
+  assert.match(searchPage,/<link rel="canonical" href="https:\/\/pec\.example\.test\/search">/);
+  assert.doesNotMatch(searchPage,/google-site-verification/);
+  const aboutPage = await (await call('/about/?source=campaign')).text();
+  assert.match(aboutPage,/<link rel="canonical" href="https:\/\/pec\.example\.test\/about">/);
+
+  const sitemapResponse = await call('/sitemap.xml');
+  const sitemap = await sitemapResponse.text();
+  assert.equal(sitemapResponse.status,200);
+  assert.ok(sitemap.includes(`<loc>${origin}${articlePath}</loc>`));
+  const robotsResponse = await call('/robots.txt');
+  const robots = await robotsResponse.text();
+  assert.match(robots,/Allow: \//);
+  assert.ok(robots.includes(`Sitemap: ${origin}/sitemap.xml`));
+  assert.doesNotMatch(robots,/Disallow: \/(?:admin|auth)/);
+
+  const adminPage = await call('/admin');
+  const adminHtml = await adminPage.text();
+  assert.equal(adminPage.headers.get('x-robots-tag'),'noindex, nofollow');
+  assert.match(adminHtml,/<meta name="robots" content="noindex,nofollow,noarchive">/);
+  assert.doesNotMatch(adminHtml,/google-site-verification/);
+  const previewResponse = await call('/admin/preview/'+draft.id,'GET',undefined,headers);
+  const previewHtml = await previewResponse.text();
+  assert.equal(previewResponse.status,200);
+  assert.equal(previewResponse.headers.get('x-robots-tag'),'noindex, nofollow');
+  assert.match(previewHtml,/<meta name="robots" content="noindex,nofollow,noarchive">/);
+  assert.doesNotMatch(previewHtml,/"@type":"NewsArticle"/);
+
   const translation = DB.prepare(`INSERT INTO pec_translations(article_id,language,fingerprint,strings)
     SELECT id,?,?,? FROM pec_articles WHERE id=? AND status='published' AND updated_at=?
     ON CONFLICT(article_id,language) DO UPDATE SET fingerprint=excluded.fingerprint,strings=excluded.strings`);
@@ -114,6 +165,15 @@ try {
   const settings = await DB.prepare('SELECT lead,picks FROM pec_home WHERE id=1').first();
   assert.equal(settings.lead,null,'unpublish should clear the homepage lead');
   assert.deepEqual(JSON.parse(settings.picks),[]);
+  const unpublishedResponse = await call(articlePath);
+  const unpublishedHtml = await unpublishedResponse.text();
+  assert.equal(unpublishedResponse.status,404);
+  assert.equal(unpublishedResponse.headers.get('x-robots-tag'),'noindex, nofollow');
+  assert.match(unpublishedHtml,/<meta name="robots" content="noindex,nofollow,noarchive">/);
+  assert.doesNotMatch(unpublishedHtml,/<link rel="canonical"/);
+  assert.doesNotMatch(unpublishedHtml,/"@type":"NewsArticle"/);
+  const updatedSitemap = await (await call('/sitemap.xml')).text();
+  assert.ok(!updatedSitemap.includes(`<loc>${origin}${articlePath}</loc>`));
 
   const contact = await route(new Request(origin+'/contact',{
     method:'POST',
