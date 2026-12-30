@@ -1,0 +1,139 @@
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("fonts/SourceSerif4.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("fonts/SourceSerif4-Italic.woff2") format("woff2");
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: Aileron;
+  src: url("fonts/Aileron-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Aileron;
+  src: url("fonts/Aileron-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: Aileron;
+  src: url("fonts/Aileron-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --pec-black: #000000;
+  --pec-blue: #1724a4;
+  --pec-paper: #fff7e7;
+  --pec-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --pec-sans: Aileron, Arial, sans-serif;
+  --pec-gutter: clamp(16px, 4vw, 32px);
+  --pec-gap: 24px;
+}
+.pec {
+  margin: 0;
+  background: var(--pec-paper);
+  color: var(--pec-black);
+  font-family: var(--pec-serif);
+  font-optical-sizing: auto;
+  font-synthesis: none;
+}
+.pec *, .pec *::before, .pec *::after { box-sizing: border-box; }
+.pec a { color: var(--pec-blue); text-underline-offset: .14em; }
+.pec :focus-visible { outline: 3px solid var(--pec-blue); outline-offset: 4px; }
+.pec-shell { width: min(calc(100% - 2 * var(--pec-gutter)), 1280px); margin-inline: auto; }
+.pec-grid { display: grid; gap: var(--pec-gap); grid-template-columns: repeat(12,minmax(0,1fr)); }
+.pec-lead { grid-column: span 8; }
+.pec-latest { grid-column: span 4; }
+.pec-masthead, .pec-masthead a {
+  background-color: var(--pec-black);
+  color: var(--pec-paper);
+  font-family: var(--pec-sans);
+}
+.pec-masthead :focus-visible { outline-color: var(--pec-paper); }
+/* Центральна монограма з наданого макета 1280 × 720. */
+.pec-mark {
+  display: inline-block;
+  vertical-align: middle;
+  width: 96px;
+  aspect-ratio: 544 / 392;
+  flex: none;
+  background: #000 url("assets/pec.webp") 52.173913% 57.621951% / 235.294118% auto no-repeat;
+}
+.pec-title, .pec-heading, .pec-copy {
+  font-family: var(--pec-serif);
+  font-optical-sizing: auto;
+  overflow-wrap: anywhere;
+  margin-block: 0;
+}
+.pec-title {
+  font-size: clamp(36px, 4.45vw, 64px);
+  font-weight: 680;
+  line-height: 1.04;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+.pec-heading {
+  font-size: clamp(24px, 2.25vw, 32px);
+  font-weight: 650;
+  letter-spacing: -.012em;
+  line-height: 1.12;
+}
+.pec-copy {
+  max-width: 720px;
+  font-size: 20px;
+  line-height: 1.6;
+}
+.pec-copy p { margin: 0 0 1.1em; }
+.pec-copy img, .pec-cover { display: block; height: auto; max-width: 100%; }
+.pec-nav, .pec-meta, .pec-kicker, .pec-control {
+  font-family: var(--pec-sans);
+  line-height: 1.35;
+}
+.pec-nav, .pec-control { font-size: 16px; font-weight: 600; }
+.pec-meta { font-size: 14px; font-weight: 400; }
+.pec-kicker {
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--pec-blue);
+}
+.pec-nav a, .pec-control {
+  min-height: 44px;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.pec-nav a { color: inherit; text-decoration: none; }
+.pec-nav a[aria-current="page"], .pec-nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: .3em;
+  text-decoration-thickness: 2px;
+}
+.pec-menu-toggle { display: none; }
+@media (max-width: 1023px) {
+  .pec-nav--desktop { display: none; }
+  .pec-menu-toggle { display: inline-flex; }
+  .pec-mark { width: 72px; }
+  .pec-grid { --pec-gap: 16px; }
+  .pec-title { font-size: 44px; }
+}
+@media (max-width: 767px) {
+  .pec-grid { grid-template-columns: minmax(0,1fr); }
+  .pec-lead, .pec-latest { grid-column: 1; }
+  .pec-title { font-size: 36px; line-height: 1.08; }
+  .pec-copy { font-size: 18px; }
+  .pec-mark { width: 64px; }
+}
