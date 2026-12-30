@@ -9,7 +9,7 @@ await mkdir(join(output,'static'),{recursive:true});
 await mkdir(functionDirectory,{recursive:true});
 await cp('public',join(output,'static'),{recursive:true});
 await build({
-  entryPoints:['api/index.js'],
+  entryPoints:['src/vercel-handler.js'],
   outfile:join(functionDirectory,'app.cjs'),
   bundle:true,
   format:'cjs',

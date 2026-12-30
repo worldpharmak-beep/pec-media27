@@ -13,6 +13,7 @@ assert.equal(config.crons[0].path,'/maintenance/daily');
 await stat(join(functionDirectory,'.vc-config.json'));
 await stat(join(output,'static','pec.css'));
 assert.ok((await readdir(join(output,'static'))).length > 0);
+await assert.rejects(stat('api/index.js'),{code:'ENOENT'});
 
 const require = createRequire(import.meta.url);
 const handler = require('../.vercel/output/functions/api/index.func/index.js');
