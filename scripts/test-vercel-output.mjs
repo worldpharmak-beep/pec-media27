@@ -8,6 +8,7 @@ const config = JSON.parse(await readFile(join(output,'config.json'),'utf8'));
 const functionDirectory = join(output,'functions/api/index.func');
 assert.equal(config.version,3);
 assert.equal(config.routes[0].handle,'filesystem');
+assert.ok(config.routes.some(route => route.src === '/favicon\\.ico' && route.status === 308));
 assert.ok(config.routes.some(route => route.dest === '/api/index'));
 assert.equal(config.crons[0].path,'/maintenance/daily');
 await stat(join(functionDirectory,'.vc-config.json'));
