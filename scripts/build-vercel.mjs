@@ -30,7 +30,6 @@ await writeFile(join(output,'config.json'),JSON.stringify({
   version:3,
   routes:[
     {handle:'filesystem'},
-    {src:'/favicon\\.ico',status:308,headers:{Location:'/assets/icon.png'}},
     {
       src:'/(.*)',
       dest:'/api/index',

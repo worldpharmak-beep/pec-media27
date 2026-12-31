@@ -3,7 +3,7 @@ import { cp, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
 const assets={};
-const types={'.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp','.txt':'text/plain; charset=utf-8'};
+const types={'.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon','.webp':'image/webp','.txt':'text/plain; charset=utf-8'};
 for(const file of await readdir('public',{recursive:true,withFileTypes:true})) {
   if(!file.isFile()) continue;
   const path=join(file.parentPath,file.name);

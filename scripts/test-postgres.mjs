@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { hashSync } from 'bcryptjs';
 import { route } from '../src/router.js';
 import { createPostgresDatabase, ensurePostgresSchema } from '../src/postgres.js';
+import { serveAsset } from './local.mjs';
 
 const pg = new PGlite();
 const DB = createPostgresDatabase(pg);
@@ -29,7 +30,7 @@ function request(path,method = 'GET',body,headers = {}) {
 }
 
 async function call(path,method = 'GET',body,headers = {}) {
-  return route(request(path,method,body,headers),env,async () => null);
+  return route(request(path,method,body,headers),env,serveAsset);
 }
 
 try {
@@ -90,8 +91,45 @@ try {
   const homepageHtml = await homepageResponse.text();
   assert.match(homepageHtml,/name="google-site-verification" content="Jo0hUiZrEr5fX331dF3mTAKoAP7YH59OHNBStYH6WSA"/);
   assert.match(homepageHtml,/<link rel="canonical" href="https:\/\/pec\.example\.test\/">/);
+  assert.match(homepageHtml,/<meta property="og:site_name" content="PEC Media">/);
   assert.match(homepageHtml,/property="og:title"/);
   assert.match(homepageHtml,/name="twitter:card"/);
+  assert.match(homepageHtml,/<link rel="icon" href="\/favicon\.ico" sizes="any">/);
+  assert.match(homepageHtml,/<link rel="icon" type="image\/png" sizes="96x96" href="\/favicon-96x96\.png">/);
+  assert.match(homepageHtml,/<link rel="icon" type="image\/png" sizes="192x192" href="\/favicon-192x192\.png">/);
+  assert.match(homepageHtml,/<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png">/);
+  const homepageJsonLd = JSON.parse(homepageHtml.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+  const siteNode = homepageJsonLd['@graph'].find(node => node['@type']==='WebSite');
+  const publisherNode = homepageJsonLd['@graph'].find(node => node['@type']==='NewsMediaOrganization');
+  assert.deepEqual({name:siteNode.name,alternateName:siteNode.alternateName,url:siteNode.url},
+    {name:'PEC Media',alternateName:'PEC',url:origin+'/'});
+  assert.equal(publisherNode.name,'PEC Media');
+  assert.equal(publisherNode.alternateName,'PEC');
+  assert.equal(publisherNode.logo.url,origin+'/favicon-192x192.png');
+
+  for (const [path,type,width,height] of [
+    ['/favicon.ico','image/x-icon',null,null],
+    ['/favicon-96x96.png','image/png',96,96],
+    ['/favicon-192x192.png','image/png',192,192],
+    ['/apple-touch-icon.png','image/png',180,180],
+  ]) {
+    const response=await call(path);
+    assert.equal(response.status,200,`${path} should be publicly served`);
+    assert.equal(response.headers.get('content-type'),type);
+    assert.equal(response.headers.has('location'),false,`${path} must not redirect`);
+    assert.equal(response.headers.has('x-robots-tag'),false,`${path} must not require authentication`);
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if (path.endsWith('.png')) {
+      assert.equal(bytes.subarray(1,4).toString(),'PNG');
+      assert.equal(bytes.readUInt32BE(16),width);
+      assert.equal(bytes.readUInt32BE(20),height);
+    } else {
+      assert.equal(bytes.readUInt16LE(0),0);
+      assert.equal(bytes.readUInt16LE(2),1);
+      assert.equal(bytes.readUInt16LE(4),2);
+      assert.deepEqual([bytes[6],bytes[7],bytes[22],bytes[23]],[96,96,192,192]);
+    }
+  }
 
   const articlePath = '/articles/postgresql-publishing-check';
   const articleResponse = await call(articlePath);
@@ -99,6 +137,7 @@ try {
   assert.equal(articleResponse.status,200);
   assert.doesNotMatch(articleHtml,/google-site-verification/);
   assert.match(articleHtml,/<link rel="canonical" href="https:\/\/pec\.example\.test\/articles\/postgresql-publishing-check">/);
+  assert.match(articleHtml,/<meta property="og:site_name" content="PEC Media">/);
   assert.match(articleHtml,/property="og:description" content="Checking the complete release path\."/);
   const jsonLd = articleHtml.match(/<script type="application\/ld\+json">([^<]+)<\/script>/);
   assert.ok(jsonLd,'published articles should have structured data');
@@ -107,6 +146,9 @@ try {
   assert.equal(structuredArticle.mainEntityOfPage,origin+articlePath);
   assert.equal(structuredArticle.headline,'PostgreSQL publishing check');
   assert.deepEqual(structuredArticle.author,[{'@type':'Person',name:'PEC Test Author'}]);
+  assert.equal(structuredArticle.publisher['@type'],'NewsMediaOrganization');
+  assert.equal(structuredArticle.publisher.name,'PEC Media');
+  assert.equal(structuredArticle.publisher.logo.url,origin+'/favicon-192x192.png');
 
   const searchPage = await (await call('/search?q=postgresql')).text();
   assert.match(searchPage,/<link rel="canonical" href="https:\/\/pec\.example\.test\/search">/);

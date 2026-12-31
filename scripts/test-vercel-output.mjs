@@ -8,11 +8,15 @@ const config = JSON.parse(await readFile(join(output,'config.json'),'utf8'));
 const functionDirectory = join(output,'functions/api/index.func');
 assert.equal(config.version,3);
 assert.equal(config.routes[0].handle,'filesystem');
-assert.ok(config.routes.some(route => route.src === '/favicon\\.ico' && route.status === 308));
+assert.ok(!config.routes.some(route => route.src === '/favicon\\.ico' && route.status >= 300 && route.status < 400),
+  'favicon.ico should be served directly, not redirected');
 assert.ok(config.routes.some(route => route.dest === '/api/index'));
 assert.equal(config.crons[0].path,'/maintenance/daily');
 await stat(join(functionDirectory,'.vc-config.json'));
 await stat(join(output,'static','pec.css'));
+for (const file of ['favicon.ico','favicon-96x96.png','favicon-192x192.png','apple-touch-icon.png']) {
+  await stat(join(output,'static',file));
+}
 assert.ok((await readdir(join(output,'static'))).length > 0);
 await assert.rejects(stat('api/index.js'),{code:'ENOENT'});
 

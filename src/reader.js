@@ -54,6 +54,17 @@ function stamp(value, timeOnly = false) {
 function publicOrigin(request, env) {
   return new URL(webUrl(env.PUBLIC_ORIGIN) || request.url).origin;
 }
+function publicationStructuredData(origin, canonical) {
+  const organizationId = origin + '/#organization';
+  const logoUrl = origin + '/favicon-192x192.png';
+  return {
+    '@context':'https://schema.org',
+    '@graph':[
+      {'@type':'WebSite','@id':origin+'/#website',url:canonical,name:'PEC Media',alternateName:'PEC',publisher:{'@id':organizationId}},
+      {'@type':'NewsMediaOrganization','@id':organizationId,name:'PEC Media',alternateName:'PEC',url:origin+'/',logo:{'@type':'ImageObject','@id':origin+'/#logo',url:logoUrl,contentUrl:logoUrl,width:192,height:192}},
+    ],
+  };
+}
 
 function menuLinks(current) {
   return ['latest', ...sections].map(key => `<a href="${key === 'latest' ? '/latest' : sectionLink(key)}"${key === current ? ' aria-current="page"' : ''}>${titleCase(key)}</a>`).join('');
@@ -87,7 +98,7 @@ function footer(current) {
   return `<footer class="foot"><div class="pec-shell"><div class="foot-mast">${mark()}<span>Politics, Economics, Capital</span></div><nav aria-label="Publication information">${infoLinks(current)}</nav><div class="foot-last"><span>© ${new Date().getUTCFullYear()} PEC</span><a href="/admin">Publisher sign in</a></div></div></footer>`;
 }
 
-function page(request, env, { title, description = introduction, content, current = '', path, metadata = '', shareImage, shareImageAlt = 'PEC — Politics, Economics, Capital', verification = false, preview = false, status = 200 }) {
+function page(request, env, { title, description = introduction, content, current = '', path, metadata = '', shareImage, shareImageAlt = 'PEC — Politics, Economics, Capital', verification = false, siteStructuredData = false, preview = false, status = 200 }) {
   const url = new URL(request.url);
   const origin = publicOrigin(request, env);
   const canonicalPath = path || url.pathname.replace(/\/+$/,'') || '/';
@@ -97,11 +108,12 @@ function page(request, env, { title, description = introduction, content, curren
   const canonical = canonicalUrl.href;
   const image = new URL(imageUrl(shareImage) || '/assets/pec.webp', origin).href;
   const fullTitle = title ? title + ' | PEC' : 'PEC | Politics, Economics, Capital';
+  const structuredData = siteStructuredData ? `<script type="application/ld+json">${JSON.stringify(publicationStructuredData(origin,canonical)).replace(/</g,'\\u003c')}</script>` : '';
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#fff7e7"><title>${esc(fullTitle)}</title><meta name="description" content="${esc(description)}">
     ${verification ? '<meta name="google-site-verification" content="Jo0hUiZrEr5fX331dF3mTAKoAP7YH59OHNBStYH6WSA">' : ''}
-    ${preview || status === 404 ? '<meta name="robots" content="noindex,nofollow,noarchive">' : `<link rel="canonical" href="${esc(canonical)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:site_name" content="PEC"><meta property="og:title" content="${esc(fullTitle)}"><meta property="og:description" content="${esc(description)}"><meta property="og:image" content="${esc(image)}"><meta property="og:image:alt" content="${esc(shareImageAlt)}"><meta property="og:type" content="${metadata ? 'article' : 'website'}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(fullTitle)}"><meta name="twitter:description" content="${esc(description)}"><meta name="twitter:image" content="${esc(image)}"><meta name="twitter:image:alt" content="${esc(shareImageAlt)}">${metadata}`}
-    <link rel="icon" type="image/png" href="/assets/icon.png"><link rel="preload" href="/fonts/SourceSerif4.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/pec.css"><link rel="stylesheet" href="/reader.css"><script defer src="/reader-client.js"></script></head>
+    ${preview || status === 404 ? '<meta name="robots" content="noindex,nofollow,noarchive">' : `<link rel="canonical" href="${esc(canonical)}"><meta property="og:url" content="${esc(canonical)}"><meta property="og:site_name" content="PEC Media"><meta property="og:title" content="${esc(fullTitle)}"><meta property="og:description" content="${esc(description)}"><meta property="og:image" content="${esc(image)}"><meta property="og:image:alt" content="${esc(shareImageAlt)}"><meta property="og:type" content="${metadata ? 'article' : 'website'}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(fullTitle)}"><meta name="twitter:description" content="${esc(description)}"><meta name="twitter:image" content="${esc(image)}"><meta name="twitter:image:alt" content="${esc(shareImageAlt)}">${metadata}${structuredData}`}
+    <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="preload" href="/fonts/SourceSerif4.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/pec.css"><link rel="stylesheet" href="/reader.css"><script defer src="/reader-client.js"></script></head>
     <body class="pec">${masthead(current)}<main id="main" tabindex="-1" class="pec-shell">${content}</main>${footer(current)}</body></html>`;
   const noindex = preview || status === 404;
   return new Response(request.method === 'HEAD' ? null : html, {status, headers: {'content-type':'text/html; charset=utf-8','cache-control': preview ? 'private, no-store' : 'no-store','x-content-type-options':'nosniff', ...(noindex ? {'x-robots-tag':'noindex, nofollow'} : {})}});
@@ -135,7 +147,7 @@ function leadText(a) {
 }
 function home(request, env, homeData) {
   const { lead, latest, picks, sections: groups, opinion } = homeData;
-  if (!lead) return page(request, env, {verification:true,content:`<section class="first-edition"><div><h1 class="pec-title">Politics, Economics, Capital</h1><p class="standfirst">${introduction}</p><a class="contact-editors" href="/contact"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4.5" width="20" height="15" rx="1"/><path d="m3 6 9 7 9-7"/></svg>Contact the editors</a></div><img alt="PEC" src="/assets/pec.webp" width="1280" height="720"></section>`});
+  if (!lead) return page(request, env, {verification:true,siteStructuredData:true,content:`<section class="first-edition"><div><h1 class="pec-title">Politics, Economics, Capital</h1><p class="standfirst">${introduction}</p><a class="contact-editors" href="/contact"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4.5" width="20" height="15" rx="1"/><path d="m3 6 9 7 9-7"/></svg>Contact the editors</a></div><img alt="PEC" src="/assets/pec.webp" width="1280" height="720"></section>`});
   const leadUrl = linkTo(lead);
   const figure = photo(lead.cover, { priority:true });
   const list = latest?.length ? `<aside class="pec-latest"><h2 class="latest-header"><a href="/latest">Latest <span aria-hidden="true">↗</span></a></h2><ol class="latest-list">${latest.map(a => `<li><div class="latest-meta">${stamp(a.publishedAt,true)} <span aria-hidden="true">/</span> ${esc(titleCase(a.section))}${a.format === 'opinion' ? ' / Opinion' : ''}</div><h3><a class="headline-link" href="${linkTo(a)}">${articleTitle(a)}</a></h3></li>`).join('')}</ol></aside>` : '';
@@ -143,7 +155,7 @@ function home(request, env, homeData) {
     ${kicker(lead)}<h1 class="pec-title"><a href="${leadUrl}" class="headline-link">${articleTitle(lead)}</a></h1><p class="standfirst">${esc(lead.intro)}</p>
     ${figure ? `<a class="lead-photo" href="${leadUrl}" aria-label="${articleTitle(lead)}">${figure}</a>` : leadText(lead)}
   </article>${list}</div>
-  ${collection('Editor’s Picks',picks)}${groups.map(group => collection(titleCase(group.section),group.articles,sectionLink(group.section))).join('')}${collection('Opinion',opinion,'/search?format=opinion')}`,verification:true});
+  ${collection('Editor’s Picks',picks)}${groups.map(group => collection(titleCase(group.section),group.articles,sectionLink(group.section))).join('')}${collection('Opinion',opinion,'/search?format=opinion')}`,verification:true,siteStructuredData:true});
 }
 function safeLink(text, href) {
   const url = webUrl(href);
@@ -198,7 +210,7 @@ function article(request, env, a, related, preview = false, errorLanguage = '') 
     ...(validDate(published) ? {datePublished:new Date(published).toISOString()} : {}),
     ...(changed ? {dateModified:new Date(a.updatedAt).toISOString()} : validDate(published) ? {dateModified:new Date(published).toISOString()} : {}),
     ...(authors.length ? {author:authors.map(person => ({'@type':'Person',name:person.name}))} : {}),
-    publisher:{'@type':'Organization',name:'PEC',logo:{'@type':'ImageObject',url:origin+'/assets/pec.webp'}},
+    publisher:{'@type':'NewsMediaOrganization','@id':origin+'/#organization',name:'PEC Media',logo:{'@type':'ImageObject',url:origin+'/favicon-192x192.png',contentUrl:origin+'/favicon-192x192.png',width:192,height:192}},
     ...(image ? {image:[new URL(image,origin).href]} : {}),
   };
   const metadata = `<script type="application/ld+json">${JSON.stringify(data).replace(/</g,'\\u003c')}</script>${published ? `<meta property="article:published_time" content="${esc(published)}">` : ''}${changed ? `<meta property="article:modified_time" content="${esc(a.updatedAt)}">` : ''}`;
